@@ -9,43 +9,59 @@ Ao abrir o link, a pessoa entra direto na sala:
 
 ---
 
-## Pré-requisitos (o que precisa instalar)
+## Instalação rápida com 1 comando (Windows)
 
-Para rodar o servidor na sua máquina e gerar o link público gratuito, você precisa ter instalado:
+Se você ainda não tem nada instalado (**Git**, **Node.js** e **Cloudflare Tunnel**), abra o **Prompt de Comando (CMD)**, cole todo o comando abaixo e aperte **Enter**:
 
-1. **Node.js** (versão 18 ou superior — recomendado LTS)
-   - Download: https://nodejs.org/
-   - Ou via `winget` no Windows:
+```bat
+winget install -e --id Git.Git --accept-source-agreements --accept-package-agreements & winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements & winget install -e --id Cloudflare.cloudflared --accept-source-agreements --accept-package-agreements & set "PATH=%PATH%;%ProgramFiles%\Git\cmd;%ProgramFiles%\nodejs;%ProgramFiles(x86)%\cloudflared;%ProgramFiles%\cloudflared" & git clone https://github.com/DigogSXD/telaco.git && cd telaco && call npm install && call npm start
+```
+
+O comando acima faz tudo automaticamente em sequência:
+1. Instala **Git**, **Node.js (LTS)** e **Cloudflare Tunnel (`cloudflared`)** via `winget` (se algum já estiver instalado, ele apenas segue em frente).
+2. Atualiza o `PATH` na mesma janela do CMD.
+3. Baixa o projeto (`git clone`), instala as dependências (`npm install`) e já inicia o servidor com o link público da Cloudflare.
+
+> **Nas próximas vezes**, você não precisa rodar tudo de novo: basta abrir a pasta `telaco` e dar **duplo clique em [`start.bat`](start.bat)** (ou rodar `npm start` dentro da pasta).
+
+---
+
+## Pré-requisitos (instalação manual / individual)
+
+Caso prefira instalar manualmente cada ferramenta:
+
+1. **Git**
+   - Download: https://git-scm.com/downloads
+   - Ou via `winget`:
      ```powershell
-     winget install OpenJS.NodeJS.LTS
+     winget install -e --id Git.Git
      ```
 
-2. **Cloudflare Tunnel (`cloudflared`)**
-   - Download: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
-   - Ou via `winget` no Windows:
+2. **Node.js** (versão 18 ou superior — recomendado LTS)
+   - Download: https://nodejs.org/
+   - Ou via `winget`:
      ```powershell
-     winget install Cloudflare.cloudflared
+     winget install -e --id OpenJS.NodeJS.LTS
+     ```
+
+3. **Cloudflare Tunnel (`cloudflared`)**
+   - Download: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
+   - Ou via `winget`:
+     ```powershell
+     winget install -e --id Cloudflare.cloudflared
      ```
    - **Não precisa ter conta na Cloudflare nem domínio próprio**: o projeto usa o modo gratuito **Quick Tunnel** (`cloudflared tunnel --url ...`), que gera automaticamente um endereço `https://xxxx.trycloudflare.com`.
 
-3. **Navegador moderno** (Google Chrome, Microsoft Edge ou Firefox atualizado)
+4. **Navegador moderno** (Google Chrome, Microsoft Edge ou Firefox atualizado)
    - No Windows, **Chrome** ou **Edge** oferecem o melhor suporte para enviar áudio do sistema ou de uma guia do navegador junto com o compartilhamento de tela.
 
 ---
 
-## Como instalar e rodar
+## Como rodar depois de instalado
 
-### 1. Clonar o repositório e instalar as dependências
+### Iniciar servidor + Cloudflare Tunnel
 
-```bash
-git clone https://github.com/DigogSXD/telaco.git
-cd telaco
-npm install
-```
-
-### 2. Iniciar o servidor + Cloudflare Tunnel
-
-No Windows, você pode simplesmente dar **duplo clique** no arquivo [`start.bat`](start.bat) ou rodar no terminal:
+No Windows, dê **duplo clique** em [`start.bat`](start.bat) ou execute na pasta do projeto:
 
 ```bash
 npm start

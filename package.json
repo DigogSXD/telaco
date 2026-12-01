@@ -1,0 +1,21 @@
+{
+  "name": "telaco",
+  "version": "1.0.0",
+  "description": "Compartilhamento simultaneo de tela com audio e camera via Cloudflare Tunnel",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js --no-tunnel"
+  },
+  "keywords": [
+    "webrtc",
+    "screenshare",
+    "cloudflare-tunnel"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

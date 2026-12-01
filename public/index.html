@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telaco — Compartilhamento Simultâneo</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="4" width="20" height="14" rx="3"></rect>
+            <path d="M8 21h8M12 18v3"></path>
+            <circle cx="12" cy="11" r="2.5"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1>Telaco</h1>
+          <div class="status-row">
+            <span id="connectionDot" class="dot dot-connecting"></span>
+            <span id="connectionText">Conectando...</span>
+            <span class="separator">•</span>
+            <span id="roomBadge">Sala: geral</span>
+            <span class="separator">•</span>
+            <span id="peerCountText">1 na sala</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="name-box" title="Seu nome visível para os outros">
+          <span>Seu nome:</span>
+          <input id="nameInput" type="text" maxlength="32" placeholder="Seu nome" />
+        </label>
+
+        <button id="copyLinkBtn" class="btn btn-secondary" type="button" title="Copiar link da sala para enviar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span id="copyLinkLabel">Copiar link</span>
+        </button>
+      </div>
+    </header>
+
+    <div id="tunnelBanner" class="tunnel-banner hidden">
+      <div class="tunnel-banner-info">
+        <span class="badge-cf">Cloudflare Tunnel</span>
+        <span id="tunnelUrlText" class="tunnel-url"></span>
+      </div>
+      <button id="copyTunnelBtn" class="btn btn-small btn-primary" type="button">Copiar link público</button>
+    </div>
+
+    <div id="audioUnlockBanner" class="audio-unlock-banner hidden">
+      <span>O navegador bloqueou o áudio automático ao abrir a página.</span>
+      <button id="unlockAudioBtn" class="btn btn-small btn-primary" type="button">Ativar áudio de todos</button>
+    </div>
+
+    <main class="main-stage">
+      <!-- Estado vazio: quando ninguém está compartilhando -->
+      <section id="emptyState" class="empty-state">
+        <div class="empty-card">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M2 6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z"></path>
+              <path d="M8 21h8M12 17v4"></path>
+              <path d="M9.5 10.5l5 0M12 8v5"></path>
+            </svg>
+          </div>
+          <h2>Ninguém está compartilhando ainda</h2>
+          <p id="emptySubtitle">
+            Você está conectado! Assim que alguém compartilhar a tela ou câmera, aparecerá aqui em tempo real.
+            Ou comece você mesmo agora:
+          </p>
+
+          <div class="empty-primary-actions">
+            <button id="emptyShareScreenBtn" class="btn btn-primary btn-lg" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                <path d="M8 21h8M12 17v4"></path>
+              </svg>
+              Compartilhar Tela com Áudio
+            </button>
+
+            <button id="emptyShareCameraBtn" class="btn btn-accent btn-lg" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M23 7l-7 5 7 5V7z"></path>
+                <rect x="1" y="5" width="15" height="14" rx="2"></rect>
+              </svg>
+              Compartilhar Câmera
+            </button>
+          </div>
+
+          <div class="empty-options">
+            <label class="checkbox-pill">
+              <input id="screenAudioToggle" type="checkbox" checked />
+              <span>Incluir áudio da tela / sistema</span>
+            </label>
+            <label class="checkbox-pill">
+              <input id="cameraMicToggle" type="checkbox" checked />
+              <span>Incluir microfone com a câmera</span>
+            </label>
+          </div>
+
+          <div class="device-picker-row">
+            <label for="cameraSelect">Câmera:</label>
+            <select id="cameraSelect">
+              <option value="">Câmera padrão</option>
+            </select>
+            <button id="refreshDevicesBtn" class="btn btn-ghost btn-small" type="button" title="Atualizar lista de câmeras">
+              Atualizar
+            </button>
+          </div>
+
+          <div id="emptyPeersList" class="peers-pills"></div>
+        </div>
+      </section>
+
+      <!-- Grade de transmissões simultâneas -->
+      <section id="streamsWorkspace" class="streams-workspace hidden">
+        <div id="spotlightContainer" class="spotlight-container hidden"></div>
+        <div id="streamsGrid" class="streams-grid"></div>
+      </section>
+    </main>
+
+    <!-- Barra inferior de controles sempre acessível -->
+    <footer class="control-dock">
+      <div class="dock-group">
+        <button id="toggleScreenBtn" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+            <path d="M8 21h8M12 17v4"></path>
+          </svg>
+          <span id="toggleScreenLabel">Compartilhar Tela</span>
+        </button>
+
+        <button id="toggleCameraBtn" class="btn btn-accent" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="2"></rect>
+          </svg>
+          <span id="toggleCameraLabel">Compartilhar Câmera</span>
+        </button>
+
+        <button id="toggleMicBtn" class="btn btn-secondary hidden" type="button" title="Silenciar ou ativar seu microfone">
+          <span id="toggleMicLabel">Mic: Ativo</span>
+        </button>
+      </div>
+
+      <div class="dock-group dock-meta">
+        <button id="muteAllBtn" class="btn btn-ghost" type="button" title="Silenciar ou ativar todo áudio recebido">
+          <span id="muteAllLabel">Áudio: Ligado</span>
+        </button>
+        <div id="participantsPopoverTrigger" class="participants-chip" title="Participantes conectados">
+          <span id="dockParticipantsText">1 online</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

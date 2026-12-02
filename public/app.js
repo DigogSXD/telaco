@@ -35,6 +35,8 @@
     streamsGrid: document.getElementById('streamsGrid'),
     toggleScreenBtn: document.getElementById('toggleScreenBtn'),
     toggleScreenLabel: document.getElementById('toggleScreenLabel'),
+    toggleScreenAudioBtn: document.getElementById('toggleScreenAudioBtn'),
+    toggleScreenAudioLabel: document.getElementById('toggleScreenAudioLabel'),
     toggleCameraBtn: document.getElementById('toggleCameraBtn'),
     toggleCameraLabel: document.getElementById('toggleCameraLabel'),
     toggleMicBtn: document.getElementById('toggleMicBtn'),
@@ -72,14 +74,22 @@
   /** @type {Map<string, { card: HTMLElement, video: HTMLVideoElement, stream: MediaStream }>} */
   const renderedCards = new Map();
 
-  function showToast(message, type = 'info') {
+  function showToast(message, type = 'info', durationMs = 3600) {
     const toast = document.createElement('div');
-    toast.className = `toast ${type === 'error' ? 'toast-error' : type === 'success' ? 'toast-success' : ''}`;
+    const variantClass =
+      type === 'error'
+        ? 'toast-error'
+        : type === 'success'
+          ? 'toast-success'
+          : type === 'warning'
+            ? 'toast-warning'
+            : '';
+    toast.className = `toast ${variantClass}`.trim();
     toast.textContent = message;
     els.toastContainer.appendChild(toast);
     setTimeout(() => {
       toast.remove();
-    }, 3600);
+    }, durationMs);
   }
 
   function setConnectionState(state, text) {
@@ -177,6 +187,7 @@
     };
 
     pc.onnegotiationneeded = async () => {
+      if (peer.makingOffer || pc.signalingState !== 'stable') return;
       try {
         peer.makingOffer = true;
         await pc.setLocalDescription();
@@ -198,19 +209,26 @@
       const stream = event.streams[0] || new MediaStream([event.track]);
       if (!peer.remoteStreams.has(stream.id)) {
         peer.remoteStreams.set(stream.id, stream);
+        stream.addEventListener('addtrack', () => {
+          renderStage();
+        });
         stream.addEventListener('removetrack', () => {
           if (stream.getTracks().length === 0) {
             peer.remoteStreams.delete(stream.id);
-            renderStage();
           }
+          renderStage();
         });
       }
+
+      event.track.addEventListener('unmute', () => {
+        renderStage();
+      });
 
       event.track.addEventListener('ended', () => {
         if (stream.getTracks().every((t) => t.readyState === 'ended')) {
           peer.remoteStreams.delete(stream.id);
-          renderStage();
         }
+        renderStage();
       });
 
       renderStage();
@@ -240,11 +258,26 @@
         await pc.setRemoteDescription(data.description);
         peer.isSettingRemoteAnswerPending = false;
 
+        while (peer.pendingCandidates && peer.pendingCandidates.length > 0) {
+          const cand = peer.pendingCandidates.shift();
+          try {
+            await pc.addIceCandidate(cand);
+          } catch (err) {
+            if (!peer.ignoreOffer) {
+              console.warn('Falha ao adicionar ICE candidate em fila:', err);
+            }
+          }
+        }
+
         if (data.description.type === 'offer') {
           await pc.setLocalDescription();
           sendSignal(peer.peerId, { description: pc.localDescription });
         }
       } else if (data.candidate) {
+        if (!pc.remoteDescription) {
+          peer.pendingCandidates.push(data.candidate);
+          return;
+        }
         try {
           await pc.addIceCandidate(data.candidate);
         } catch (err) {
@@ -272,6 +305,7 @@
       name: peerInfo.name || 'Pessoa',
       streamsMeta,
       remoteStreams: new Map(),
+      pendingCandidates: [],
       pc: null,
       makingOffer: false,
       ignoreOffer: false,
@@ -479,6 +513,59 @@
     }
   }
 
+  async function requestDisplayStream(wantAudio) {
+    const audioConstraints = wantAudio
+      ? {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        }
+      : false;
+
+    try {
+      return await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 60, max: 60 },
+        },
+        audio: audioConstraints,
+        systemAudio: wantAudio ? 'include' : 'exclude',
+        surfaceSwitching: 'include',
+      });
+    } catch (err) {
+      if (err && (err.name === 'OverconstrainedError' || err.name === 'TypeError')) {
+        return await navigator.mediaDevices.getDisplayMedia({
+          video: true,
+          audio: wantAudio,
+        });
+      }
+      throw err;
+    }
+  }
+
+  function configureScreenStream(stream) {
+    const [videoTrack] = stream.getVideoTracks();
+    if (videoTrack) {
+      videoTrack.addEventListener('ended', () => {
+        if (localStreams.screen === stream) {
+          stopLocalStream('screen');
+        }
+      });
+    }
+
+    for (const audioTrack of stream.getAudioTracks()) {
+      if ('contentHint' in audioTrack) {
+        audioTrack.contentHint = 'music';
+      }
+      audioTrack.addEventListener('ended', () => {
+        if (localStreams.screen === stream) {
+          broadcastLocalStreamsMetadata();
+          updateControlsUI();
+          renderStage();
+        }
+      });
+    }
+  }
+
   async function startScreenShare() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       showToast('Compartilhamento de tela requer HTTPS (link do Cloudflare) ou localhost.', 'error');
@@ -493,26 +580,9 @@
     const wantAudio = els.screenAudioToggle ? els.screenAudioToggle.checked : true;
 
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          frameRate: { ideal: 60, max: 60 },
-        },
-        audio: wantAudio
-          ? {
-              echoCancellation: false,
-              noiseSuppression: false,
-              autoGainControl: false,
-            }
-          : false,
-      });
-
+      const stream = await requestDisplayStream(wantAudio);
       localStreams.screen = stream;
-      const [videoTrack] = stream.getVideoTracks();
-      if (videoTrack) {
-        videoTrack.addEventListener('ended', () => {
-          stopLocalStream('screen');
-        });
-      }
+      configureScreenStream(stream);
 
       broadcastLocalStreamsMetadata();
       attachLocalStreamToPeers(stream);
@@ -520,13 +590,60 @@
       renderStage();
 
       if (wantAudio && stream.getAudioTracks().length === 0) {
-        showToast('Tela compartilhada (sem faixa de áudio selecionada na janela do navegador).');
+        showToast(
+          'Tela compartilhada sem áudio. No seletor do navegador, escolha "Tela inteira" e marque "Compartilhar áudio do sistema" (ou escolha uma Guia com áudio).',
+          'warning',
+          7500
+        );
+      } else if (stream.getAudioTracks().length > 0) {
+        showToast('Tela compartilhada com áudio!', 'success');
       } else {
         showToast('Tela compartilhada com sucesso!', 'success');
       }
     } catch (err) {
       if (err && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
         showToast(`Não foi possível compartilhar a tela: ${err.message}`, 'error');
+      }
+    }
+  }
+
+  async function restartScreenShareWithAudio() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      showToast('Compartilhamento de tela requer HTTPS (link do Cloudflare) ou localhost.', 'error');
+      return;
+    }
+
+    try {
+      const nextStream = await requestDisplayStream(true);
+      const prevStream = localStreams.screen;
+
+      if (prevStream) {
+        detachLocalStreamFromPeers(prevStream);
+        for (const track of prevStream.getTracks()) {
+          track.stop();
+        }
+      }
+
+      localStreams.screen = nextStream;
+      configureScreenStream(nextStream);
+
+      broadcastLocalStreamsMetadata();
+      attachLocalStreamToPeers(nextStream);
+      updateControlsUI();
+      renderStage();
+
+      if (nextStream.getAudioTracks().length === 0) {
+        showToast(
+          'Ainda sem faixa de áudio. Escolha "Tela inteira" e ative "Compartilhar áudio do sistema" (ou selecione uma Guia do navegador).',
+          'warning',
+          7500
+        );
+      } else {
+        showToast('Áudio da tela ativado na transmissão!', 'success');
+      }
+    } catch (err) {
+      if (err && err.name !== 'AbortError' && err.name !== 'NotAllowedError') {
+        showToast(`Não foi possível atualizar a transmissão: ${err.message}`, 'error');
       }
     }
   }
@@ -602,6 +719,18 @@
     renderStage();
   }
 
+  function toggleLocalScreenAudio() {
+    if (!localStreams.screen) return;
+    const audioTracks = localStreams.screen.getAudioTracks();
+    if (audioTracks.length === 0) return;
+
+    const nextEnabled = !audioTracks[0].enabled;
+    for (const track of audioTracks) {
+      track.enabled = nextEnabled;
+    }
+    updateControlsUI();
+  }
+
   function toggleLocalMic() {
     if (!localStreams.camera) return;
     const audioTracks = localStreams.camera.getAudioTracks();
@@ -617,7 +746,17 @@
   function updateControlsUI() {
     const sharingScreen = Boolean(localStreams.screen);
     els.toggleScreenBtn.className = `btn ${sharingScreen ? 'btn-danger' : 'btn-primary'}`;
-    els.toggleScreenLabel.textContent = sharingScreen ? 'Parar Tela' : 'Compartilhar Tela';
+    els.toggleScreenLabel.textContent = sharingScreen ? 'Parar Tela' : 'Compartilhar Tela com Áudio';
+
+    const screenAudioTracks = localStreams.screen ? localStreams.screen.getAudioTracks() : [];
+    if (sharingScreen && screenAudioTracks.length > 0) {
+      els.toggleScreenAudioBtn.classList.remove('hidden');
+      const screenAudioActive = screenAudioTracks[0].enabled;
+      els.toggleScreenAudioLabel.textContent = screenAudioActive ? 'Som da Tela: Ativo' : 'Som da Tela: Mudo';
+      els.toggleScreenAudioBtn.className = `btn ${screenAudioActive ? 'btn-secondary' : 'btn-danger'}`;
+    } else {
+      els.toggleScreenAudioBtn.classList.add('hidden');
+    }
 
     const sharingCamera = Boolean(localStreams.camera);
     els.toggleCameraBtn.className = `btn ${sharingCamera ? 'btn-danger' : 'btn-accent'}`;
@@ -708,7 +847,7 @@
     return items;
   }
 
-  function applyCardAudioState(item, video, overlayEl, muteBtn) {
+  function applyCardAudioState(item, video, overlayEl, muteBtn, volSlider) {
     if (item.isLocal) {
       // Never play own audio locally to avoid echo
       video.muted = true;
@@ -723,15 +862,20 @@
     video.muted = shouldMute;
 
     if (muteBtn) {
+      muteBtn.classList.toggle('hidden', !item.hasAudio);
       muteBtn.textContent = globalMuted || pref.muted ? 'Mudo' : 'Som';
       muteBtn.classList.toggle('active', !(globalMuted || pref.muted));
+    }
+    if (volSlider) {
+      volSlider.classList.toggle('hidden', !item.hasAudio);
+      volSlider.value = String(pref.volume);
     }
     if (overlayEl) {
       overlayEl.classList.toggle('hidden', !audioBlockedByBrowser || !item.hasAudio);
     }
   }
 
-  async function safePlayVideo(video, item, overlayEl, muteBtn) {
+  async function safePlayVideo(video, item, overlayEl, muteBtn, volSlider) {
     try {
       await video.play();
     } catch (err) {
@@ -739,7 +883,7 @@
         audioBlockedByBrowser = true;
         els.audioUnlockBanner.classList.remove('hidden');
         video.muted = true;
-        applyCardAudioState(item, video, overlayEl, muteBtn);
+        applyCardAudioState(item, video, overlayEl, muteBtn, volSlider);
         try {
           await video.play();
         } catch {
@@ -752,6 +896,13 @@
   function unlockAllBlockedAudio() {
     audioBlockedByBrowser = false;
     els.audioUnlockBanner.classList.add('hidden');
+    for (const [key, entry] of renderedCards.entries()) {
+      if (!entry.card.classList.contains('is-local')) {
+        const pref = cardAudioPrefs.get(key);
+        entry.video.muted = globalMuted || Boolean(pref && pref.muted);
+        entry.video.play().catch(() => {});
+      }
+    }
     renderStage();
   }
 
@@ -776,11 +927,11 @@
 
       const audioOverlay = document.createElement('div');
       audioOverlay.className = 'stream-audio-blocked-overlay hidden';
+      audioOverlay.addEventListener('click', unlockAllBlockedAudio);
       const unlockBtn = document.createElement('button');
       unlockBtn.type = 'button';
       unlockBtn.className = 'btn btn-primary';
       unlockBtn.textContent = 'Clique para ativar o áudio';
-      unlockBtn.addEventListener('click', unlockAllBlockedAudio);
       audioOverlay.appendChild(unlockBtn);
 
       videoWrap.appendChild(video);
@@ -811,11 +962,12 @@
 
       let muteBtn = null;
       let volSlider = null;
+      let includeAudioBtn = null;
 
-      if (!item.isLocal && item.hasAudio) {
+      if (!item.isLocal) {
         muteBtn = document.createElement('button');
         muteBtn.type = 'button';
-        muteBtn.className = 'icon-btn';
+        muteBtn.className = 'icon-btn hidden';
         muteBtn.addEventListener('click', () => {
           const pref = cardAudioPrefs.get(item.key) || { muted: false, volume: 1 };
           pref.muted = !pref.muted;
@@ -824,7 +976,7 @@
             audioBlockedByBrowser = false;
             els.audioUnlockBanner.classList.add('hidden');
           }
-          applyCardAudioState(item, video, audioOverlay, muteBtn);
+          applyCardAudioState(item, video, audioOverlay, muteBtn, volSlider);
           video.play().catch(() => {});
         });
 
@@ -834,18 +986,26 @@
         volSlider.max = '1';
         volSlider.step = '0.05';
         volSlider.value = '1';
-        volSlider.className = 'volume-slider';
+        volSlider.className = 'volume-slider hidden';
         volSlider.title = 'Volume';
         volSlider.addEventListener('input', () => {
           const pref = cardAudioPrefs.get(item.key) || { muted: false, volume: 1 };
           pref.volume = Number(volSlider.value);
           pref.muted = pref.volume === 0;
           cardAudioPrefs.set(item.key, pref);
-          applyCardAudioState(item, video, audioOverlay, muteBtn);
+          applyCardAudioState(item, video, audioOverlay, muteBtn, volSlider);
         });
 
         controls.appendChild(muteBtn);
         controls.appendChild(volSlider);
+      } else if (item.localKind === 'screen') {
+        includeAudioBtn = document.createElement('button');
+        includeAudioBtn.type = 'button';
+        includeAudioBtn.className = 'icon-btn hidden';
+        includeAudioBtn.textContent = 'Incluir áudio';
+        includeAudioBtn.title = 'Selecionar tela ou guia novamente com áudio do sistema';
+        includeAudioBtn.addEventListener('click', restartScreenShareWithAudio);
+        controls.appendChild(includeAudioBtn);
       }
 
       const spotlightBtn = document.createElement('button');
@@ -897,6 +1057,8 @@
         audioBadge,
         audioOverlay,
         muteBtn,
+        volSlider,
+        includeAudioBtn,
         spotlightBtn,
       };
       renderedCards.set(item.key, existing);
@@ -906,7 +1068,18 @@
     existing.kindBadge.textContent = item.kind === 'camera' ? 'Câmera' : 'Tela';
     existing.kindBadge.className = `kind-badge ${item.kind === 'camera' ? 'kind-camera' : 'kind-screen'}`;
     existing.videoWrap.className = `stream-video-wrap ${item.kind === 'camera' ? 'is-camera' : ''}`;
-    existing.audioBadge.classList.toggle('hidden', !item.hasAudio);
+    if (item.hasAudio) {
+      existing.audioBadge.textContent = 'Áudio';
+      existing.audioBadge.className = 'audio-badge';
+    } else if (item.isLocal && item.localKind === 'screen') {
+      existing.audioBadge.textContent = 'Sem áudio';
+      existing.audioBadge.className = 'audio-badge is-missing';
+    } else {
+      existing.audioBadge.className = 'audio-badge hidden';
+    }
+    if (existing.includeAudioBtn) {
+      existing.includeAudioBtn.classList.toggle('hidden', item.hasAudio);
+    }
     existing.spotlightBtn.classList.toggle('active', spotlightKey === item.key);
     existing.spotlightBtn.textContent = spotlightKey === item.key ? 'Grade' : 'Destacar';
 
@@ -914,8 +1087,8 @@
       existing.video.srcObject = item.stream;
     }
 
-    applyCardAudioState(item, existing.video, existing.audioOverlay, existing.muteBtn);
-    safePlayVideo(existing.video, item, existing.audioOverlay, existing.muteBtn);
+    applyCardAudioState(item, existing.video, existing.audioOverlay, existing.muteBtn, existing.volSlider);
+    safePlayVideo(existing.video, item, existing.audioOverlay, existing.muteBtn, existing.volSlider);
 
     return existing.card;
   }
@@ -982,6 +1155,7 @@
   // Event listeners
   els.emptyShareScreenBtn.addEventListener('click', startScreenShare);
   els.toggleScreenBtn.addEventListener('click', startScreenShare);
+  els.toggleScreenAudioBtn.addEventListener('click', toggleLocalScreenAudio);
 
   els.emptyShareCameraBtn.addEventListener('click', startCameraShare);
   els.toggleCameraBtn.addEventListener('click', startCameraShare);

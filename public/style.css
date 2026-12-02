@@ -537,6 +537,11 @@ body {
   color: #86efac;
 }
 
+.audio-badge.is-missing {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
 .stream-controls {
   display: flex;
   align-items: center;
@@ -639,6 +644,10 @@ body {
 
 .toast.toast-success {
   border-left-color: var(--success);
+}
+
+.toast.toast-warning {
+  border-left-color: var(--warning);
 }
 
 @keyframes fadeSlide {
